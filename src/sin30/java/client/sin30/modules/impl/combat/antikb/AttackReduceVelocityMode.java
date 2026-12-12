@@ -56,6 +56,7 @@ import client.sin30.utils.game.RotationUtil;
 import client.sin30.utils.misc.ChatUtil;
 import client.sin30.utils.rotation.Rotation;
 import client.sin30.utils.rotation.RotationHandler;
+import client.sin30.utils.misc.PlatformApi;
 
 /** Exact behavioural port of AttackReduce 3.3's Velocity module. */
 public final class AttackReduceVelocityMode extends AntiKBMode {
@@ -373,7 +374,7 @@ public final class AttackReduceVelocityMode extends AntiKBMode {
 
     private boolean isLinkTargetUsable(Entity entity) {
         if (entity == null || !entity.isAlive() || mc.player == null) return false;
-        double reach = Math.max(0.0, mc.player.getEntityReach()) + 0.35;
+        double reach = Math.max(0.0, PlatformApi.entityReach(mc.player)) + 0.35;
         return mc.player.distanceToSqr(entity) <= reach * reach;
     }
 
@@ -403,7 +404,7 @@ public final class AttackReduceVelocityMode extends AntiKBMode {
         if (!AntiKB.INSTANCE.isAttackReduceRotateActive() || requestedRotation == null
                 || mc.level == null) return false;
         Vec3 eye = mc.player.getEyePosition();
-        double reach = Math.max(0.0, mc.player.getEntityReach()) + 0.05;
+        double reach = Math.max(0.0, PlatformApi.entityReach(mc.player)) + 0.05;
         Vec3 end = eye.add(RotationUtil.directionFromRotation(requestedRotation).scale(reach));
         var targetHit = this.auraTarget.getBoundingBox().clip(eye, end);
         if (targetHit.isEmpty()) return false;

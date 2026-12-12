@@ -75,40 +75,47 @@ public final class PatchAgent {
         for (Class<?> patch : PatchRegistry.getPatches()) {
             asm.patchify.annotation.Patch ann = patch.getAnnotation(asm.patchify.annotation.Patch.class);
             if (ann == null) continue;
+            // Resolved from the class file: evaluating value() would load the target,
+            // which a vanilla runtime only has under its obfuscated name.
+            String targetInternal = PatchTargets.internalName(patch);
+            if (targetInternal == null) continue;
+            String targetDotted = targetInternal.replace('/', '.');
             if (!ann.className().isEmpty()) {
                 // className-based patches target optional mod classes.
                 // Check if the class is already loaded via Instrumentation.
-                boolean found = false;
                 for (Class<?> loaded : inst.getAllLoadedClasses()) {
-                    if (loaded.getName().equals(ann.className())) {
+                    if (loaded.getName().equals(targetDotted)) {
                         LOGGER.debug("Found already-loaded target {} for className-based patch {}",
-                                ann.className(), patch.getName());
+                                targetDotted, patch.getName());
                         if (inst.isModifiableClass(loaded)) {
                             retransform.add(loaded);
                         } else {
-                            LOGGER.warn("Cannot retransform unmodifiable target {}", ann.className());
+                            LOGGER.warn("Cannot retransform unmodifiable target {}", targetDotted);
                         }
-                        found = true;
                         break;
                     }
                 }
-                if (!found) {
-                    LOGGER.debug("Target {} not yet loaded — transformer will catch it at class-load time",
-                            ann.className());
-                }
                 continue;
             }
-            Class<?> target;
-            try {
-                target = ann.value();
-            } catch (Throwable t) {
-                LOGGER.warn("Patch target unresolved for {}: {}", patch.getName(), t.toString());
+            // A value()-based patch can only be retransformed when the target class is
+            // actually loaded. On a runtime that renamed it (vanilla), the name in the
+            // annotation matches nothing here; the transformer still catches the class at
+            // load time under its obfuscated name via the mapping provider.
+            Class<?> target = null;
+            for (Class<?> loaded : inst.getAllLoadedClasses()) {
+                if (loaded.getName().equals(targetDotted)) {
+                    target = loaded;
+                    break;
+                }
+            }
+            if (target == null) {
+                LOGGER.debug("Patch target {} is not loaded yet — transformer will catch it", targetDotted);
                 continue;
             }
             if (inst.isModifiableClass(target)) {
                 retransform.add(target);
             } else {
-                LOGGER.warn("Cannot retransform unmodifiable target {}", target.getName());
+                LOGGER.warn("Cannot retransform unmodifiable target {}", targetDotted);
             }
         }
         if (retransform.isEmpty()) {

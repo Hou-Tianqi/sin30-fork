@@ -11,6 +11,7 @@ import client.sin30.modules.Category;
 import client.sin30.modules.Module;
 import client.sin30.event.EventTarget;
 import client.sin30.settings.impl.BooleanSetting;
+import client.sin30.utils.misc.PlatformApi;
 
 public class GuiMove
 extends Module {
@@ -47,7 +48,7 @@ extends Module {
     }
 
     private boolean isMovementKey(KeyMapping keyMapping) {
-        return InputConstants.isKeyDown(mc.getWindow().getWindow(), keyMapping.getKey().getValue());
+        return InputConstants.isKeyDown(mc.getWindow().getWindow(), PlatformApi.key(keyMapping).getValue());
     }
 
     private static float getMovementSpeed(boolean forward, boolean back) {

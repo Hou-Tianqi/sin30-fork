@@ -1,6 +1,6 @@
 package asm.patchify.loader;
 
-import asm.patchify.annotation.Patch;
+import asm.patchify.mapping.MappingRegistry;
 import java.io.IOException;
 import java.lang.instrument.ClassFileTransformer;
 import java.lang.instrument.IllegalClassFormatException;
@@ -40,14 +40,17 @@ public final class PatchClassFileTransformer implements ClassFileTransformer {
     public void rebuildIndex() {
         patchesByTarget.clear();
         for (Class<?> patchClass : PatchRegistry.getPatches()) {
-            Patch patch = patchClass.getAnnotation(Patch.class);
-            if (patch == null) continue;
-            String internalName;
-            if (!patch.className().isEmpty()) {
-                internalName = patch.className().replace('.', '/');
-            } else {
-                internalName = patch.value().getName().replace('.', '/');
-            }
+            // Resolved from the class file rather than from the annotation object: reading
+            // Patch.value() reflectively would load the target class, which does not exist
+            // under that name on a vanilla runtime (see PatchTargets).
+            String internalName = PatchTargets.internalName(patchClass);
+            if (internalName == null) continue;
+            // Translate to the name the live jar actually uses. On a vanilla
+            // release jar classes are obfuscated too ("net/minecraft/client/
+            // Minecraft" loads as "enn"), so indexing by the annotation's source
+            // name would leave every patch unreachable; on a Forge or mojmap
+            // runtime the provider is identity and this is a no-op.
+            internalName = MappingRegistry.remapClass(internalName);
             patchesByTarget.computeIfAbsent(internalName, k -> new ArrayList<>()).add(patchClass);
         }
     }

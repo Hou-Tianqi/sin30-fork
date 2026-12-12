@@ -35,7 +35,7 @@ import org.objectweb.asm.tree.LdcInsnNode;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
 import org.objectweb.asm.tree.VarInsnNode;
-import client.sin30.asm.Bootstrap;
+import asm.patchify.mapping.MappingRegistry;
 import client.sin30.asm.ILocals;
 import client.sin30.asm.Invocation;
 import client.sin30.asm.InvocationImpl;
@@ -70,11 +70,12 @@ public final class PatchTransformer {
         if (patchAnnotation == null) {
             throw new IllegalArgumentException(patchClass.getName() + " is not @Patch");
         }
-        String patchTargetOwner;
-        if (!patchAnnotation.className().isEmpty()) {
-            patchTargetOwner = patchAnnotation.className().replace('.', '/');
-        } else {
-            patchTargetOwner = Type.getInternalName(patchAnnotation.value());
+        // Read the target out of the class file instead of the annotation object: the
+        // annotation stores a class literal, so evaluating value() would try to load a
+        // class that a vanilla runtime only has under its obfuscated name.
+        String patchTargetOwner = PatchTargets.internalName(patchClass);
+        if (patchTargetOwner == null) {
+            throw new IllegalArgumentException(patchClass.getName() + " names no @Patch target");
         }
 
         Map<MethodKey, List<Method>> handlersByTarget = new HashMap<>();
@@ -218,7 +219,16 @@ public final class PatchTransformer {
         // against mojmap, and reobfJar does not rewrite string literals). In a
         // production Forge environment the live class only has SRG names, so
         // remap before matching against ClassNode.methods.
-        name = Bootstrap.remapMethod(patchTargetOwner, name, desc);
+        //
+        // Order matters: the method table is keyed by the SOURCE descriptor, so
+        // the name lookup has to happen before the descriptor is translated.
+        name = MappingRegistry.remapMethod(patchTargetOwner, name, desc);
+        // The descriptor needs translating as well: handlers match live
+        // MethodNode.desc strings, and on a vanilla jar every class reference
+        // inside one is obfuscated ("Lnet/minecraft/world/level/BlockGetter;" is
+        // "Lcls;"). Remapping the name alone leaves the key unmatched, so the
+        // handler is silently dropped even when its class was reached.
+        desc = MappingRegistry.remapDescriptor(desc);
         if (desc.isEmpty()) {
             // Empty desc = match by method name only (wildcard for mod classes
             // whose exact descriptor may vary between Yarn and Mojmap mappings).
@@ -387,8 +397,14 @@ public final class PatchTransformer {
                                            String invokeName, String invokeDesc, boolean before) {
         Type returnType = Type.getReturnType(method.desc);
         String[] split = ASMHelpers.splitOwnerName(invokeName);
-        String invokeOwner = split[0];
-        String invokeMethod = Bootstrap.remapMethod(split[0], split[1], invokeDesc);
+        // The annotation names and the live instruction are in different
+        // namespaces on an obfuscated runtime: the owner is a source class name
+        // ("net/minecraft/world/item/ItemStack") and the desc spells its types
+        // the same way. Translate both before comparing, or the site is never
+        // found and the injection silently does nothing.
+        String invokeOwner = MappingRegistry.remapClass(split[0]);
+        String invokeDescLive = MappingRegistry.remapDescriptor(invokeDesc);
+        String invokeMethod = MappingRegistry.remapMethod(split[0], split[1], invokeDesc);
 
         Slice slice = handler.getAnnotation(Inject.class).slice();
         // PatchApplier.applyInvokeInject uses strict owner+name+desc matching.
@@ -396,7 +412,7 @@ public final class PatchTransformer {
                 insn -> insn instanceof MethodInsnNode m
                         && m.owner.equals(invokeOwner)
                         && m.name.equals(invokeMethod)
-                        && m.desc.equals(invokeDesc));
+                        && m.desc.equals(invokeDescLive));
         if (sites.isEmpty()) {
             LOGGER.warn("@Inject({}_INVOKE) {}#{}{} found no call site of {}#{}{} — patch handler will not run.",
                     before ? "BEFORE" : "AFTER",
@@ -518,8 +534,11 @@ public final class PatchTransformer {
         String target = wrap.target();
         String targetDesc = wrap.targetDesc();
         String[] split = ASMHelpers.splitOwnerName(target);
-        String targetOwner = split[0];
-        String targetMethod = Bootstrap.remapMethod(split[0], split[1], targetDesc);
+        // Owner and desc are source-namespace; the call sites are runtime
+        // namespace. See injectAroundInvoke for the reasoning.
+        String targetOwner = MappingRegistry.remapClass(split[0]);
+        String targetDescLive = MappingRegistry.remapDescriptor(targetDesc);
+        String targetMethod = MappingRegistry.remapMethod(split[0], split[1], targetDesc);
 
         // Prefer a strict owner+name+desc match. Falling back to the historical
         // (owner || name) matcher means a wrap aimed at Mth.lerp(FFF)F also gets
@@ -533,17 +552,17 @@ public final class PatchTransformer {
                 insn -> insn instanceof MethodInsnNode m
                         && m.owner.equals(targetOwner)
                         && m.name.equals(targetMethod)
-                        && m.desc.equals(targetDesc));
+                        && m.desc.equals(targetDescLive));
         if (sites.isEmpty()) {
             sites = collectInjectionPoints(method.instructions, wrap.slice(),
                     insn -> insn instanceof MethodInsnNode m
                             && (m.owner.equals(targetOwner) || m.name.equals(targetMethod))
-                            && m.desc.equals(targetDesc));
+                            && m.desc.equals(targetDescLive));
         }
         if (sites.isEmpty()) {
             LOGGER.warn("@WrapInvoke {}#{}{} found no call site of {}#{}{} — patch handler will not run.",
                     handler.getDeclaringClass().getName(), handler.getName(), Type.getMethodDescriptor(handler),
-                    targetOwner, targetMethod, targetDesc);
+                    targetOwner, targetMethod, targetDescLive);
             return;
         }
         Set<Integer> initializedLocals = collectInitializedLocalsBefore(method, sites.get(0));
@@ -676,12 +695,16 @@ public final class PatchTransformer {
                 }
             } else {
                 String[] split = ASMHelpers.splitOwnerName(at.method());
-                String invokeMethod = Bootstrap.remapMethod(split[0], split[1], at.desc());
+                // Anchor owner/desc are source-namespace; instructions are
+                // runtime-namespace.
+                String anchorOwner = MappingRegistry.remapClass(split[0]);
+                String anchorDesc = MappingRegistry.remapDescriptor(at.desc());
+                String invokeMethod = MappingRegistry.remapMethod(split[0], split[1], at.desc());
                 for (AbstractInsnNode insn : method.instructions) {
                     if (insn instanceof MethodInsnNode m
-                            && m.owner.equals(split[0])
+                            && m.owner.equals(anchorOwner)
                             && m.name.equals(invokeMethod)
-                            && m.desc.equals(at.desc())) {
+                            && m.desc.equals(anchorDesc)) {
                         insertBefore = insn;
                         foundAnchor = true;
                         break;
@@ -748,10 +771,8 @@ public final class PatchTransformer {
     // ============================================================================
 
     private static String targetClassName(Method handler) {
-        Patch patch = handler.getDeclaringClass().getAnnotation(Patch.class);
-        if (patch == null) return "?";
-        if (!patch.className().isEmpty()) return patch.className().replace('.', '/');
-        return Type.getInternalName(patch.value());
+        String resolved = PatchTargets.internalName(handler.getDeclaringClass());
+        return resolved != null ? resolved : "?";
     }
 
     private static List<AbstractInsnNode> collectInjectionPoints(InsnList insns, Slice slice,
@@ -786,20 +807,24 @@ public final class PatchTransformer {
         String[] startSplit = slice.start().method().isEmpty()
                 ? null : ASMHelpers.splitOwnerName(slice.start().method());
         String startDesc = slice.start().desc();
+        String startDescLive = MappingRegistry.remapDescriptor(startDesc);
+        String startOwnerLive = startSplit == null ? null : MappingRegistry.remapClass(startSplit[0]);
         String startName = startSplit == null ? null
-                : Bootstrap.remapMethod(startSplit[0], startSplit[1], startDesc);
+                : MappingRegistry.remapMethod(startSplit[0], startSplit[1], startDesc);
         String[] endSplit = slice.end().method().isEmpty()
                 ? null : ASMHelpers.splitOwnerName(slice.end().method());
         String endDesc = slice.end().desc();
+        String endDescLive = MappingRegistry.remapDescriptor(endDesc);
+        String endOwnerLive = endSplit == null ? null : MappingRegistry.remapClass(endSplit[0]);
         String endName = endSplit == null ? null
-                : Bootstrap.remapMethod(endSplit[0], endSplit[1], endDesc);
+                : MappingRegistry.remapMethod(endSplit[0], endSplit[1], endDesc);
         boolean foundStart = defaultStart;
         for (AbstractInsnNode insn : insns) {
             if (!foundStart && startSplit != null && insn instanceof MethodInsnNode m
-                    && m.owner.equals(startSplit[0]) && m.name.equals(startName) && m.desc.equals(startDesc)) {
+                    && m.owner.equals(startOwnerLive) && m.name.equals(startName) && m.desc.equals(startDescLive)) {
                 foundStart = true;
             } else if (!defaultEnd && endSplit != null && insn instanceof MethodInsnNode m
-                    && m.owner.equals(endSplit[0]) && m.name.equals(endName) && m.desc.equals(endDesc)) {
+                    && m.owner.equals(endOwnerLive) && m.name.equals(endName) && m.desc.equals(endDescLive)) {
                 break;
             }
             // PatchApplier appends every insn in the slice, not only filter matches.

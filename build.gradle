@@ -368,6 +368,18 @@ ext.obfuscateJar = { File jarFile, File mappingOut ->
     // Pass 2: rewrite into a temp jar, then atomically swap it in.
     def tmp = new File(jarFile.parentFile, jarFile.name + '.obf')
     tmp.delete()
+    // Tracks whether the packaged bytecode refers to Minecraft members by SRG name
+    // (m_91383_) rather than mojmap (tick). reobfJar normally guarantees SRG, but the
+    // task can be reached with reobf skipped, and PayloadRemap branches on this: a wrong
+    // marker silently produces a payload that links against nothing.
+    def sawSrgMember = false
+    def srgHits = 0
+    def srgMemberPattern = ~/\bm_\d+_|\bf_\d+_/
+    // SRG names are ASCII and sit verbatim in the constant pool, so a Latin-1 view of the
+    // class file is enough to spot them without a full ASM pass. The threshold guards
+    // against the freak string literal that happens to look like a member name: a payload
+    // that really was reobfuscated references thousands of them.
+    def srgHitThreshold = 25
     new java.util.zip.ZipFile(jarFile).withCloseable { zf ->
         new java.util.zip.ZipOutputStream(new FileOutputStream(tmp)).withCloseable { zos ->
             for (entry in Collections.list(zf.entries())) {
@@ -378,6 +390,15 @@ ext.obfuscateJar = { File jarFile, File mappingOut ->
                     def internal = name.substring(0, name.length() - 6)
                     if (owned(internal)) {
                         def cr = new ClassReader(bytes)
+                        // Cheap text probe before the full rewrite: SRG member names are
+                        // ASCII and appear verbatim in the constant pool.
+                        if (!sawSrgMember) {
+                            def pool = new String(bytes, 'ISO-8859-1')
+                            def m = srgMemberPattern.matcher(pool)
+                            while (m.find()) {
+                                if (++srgHits >= srgHitThreshold) { sawSrgMember = true; break }
+                            }
+                        }
                         def cw = new ClassWriter(0)
                         // Drop the original SourceFile name ("Sin30Client.java" etc.) but keep
                         // line numbers so stack traces still carry positions.
@@ -409,6 +430,14 @@ ext.obfuscateJar = { File jarFile, File mappingOut ->
                     zos.putNextEntry(new java.util.zip.ZipEntry(name)); zos.write(bytes); zos.closeEntry()
                 }
             }
+            // Record which naming the packaged bytecode uses. reobfJar has already run at
+            // this point, so every member reference in the payload is SRG (m_91383_) while
+            // class names stay mojmap. PayloadRemap reads this marker at bootstrap to decide
+            // whether the payload has to be rewritten for the live jar, and guessing from
+            // member-name shape instead would risk silently producing an unlinkable payload.
+            def naming = (sawSrgMember ? 'srg' : 'mojmap') + '\n'
+            zos.putNextEntry(new java.util.zip.ZipEntry('sin30-payload-naming.txt'))
+            zos.write(naming.getBytes('UTF-8')); zos.closeEntry()
         }
     }
     if (!jarFile.delete()) throw new GradleException("obfuscateJar: could not delete ${jarFile}")
@@ -437,7 +466,7 @@ ext.obfuscateJar = { File jarFile, File mappingOut ->
 """
 
     logger.lifecycle("obfuscateJar: renamed ${typeMap.size()} classes in ${jarFile.name}; " +
-            "bridge=${bridgeFqcn}; mapping -> ${mappingOut}")
+            "payload naming=${sawSrgMember ? 'srg' : 'mojmap'}; bridge=${bridgeFqcn}; mapping -> ${mappingOut}")
 }
 
 tasks.register('obfuscateClasses') {

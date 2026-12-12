@@ -55,6 +55,7 @@ import client.sin30.modules.impl.player.Stuck;
 import client.sin30.utils.game.RotationUtil;
 import client.sin30.utils.misc.ChatUtil;
 import client.sin30.utils.render.RenderUtil;
+import client.sin30.utils.misc.PlatformApi;
 
 public class NoXZMode
 extends AntiKBMode {
@@ -492,7 +493,7 @@ extends AntiKBMode {
         if (mc.player == null || Scaffold.INSTANCE != null && Scaffold.INSTANCE.isEnabled()) {
             return;
         }
-        boolean down = InputConstants.isKeyDown(mc.getWindow().getWindow(), mc.options.keyJump.getKey().getValue());
+        boolean down = InputConstants.isKeyDown(mc.getWindow().getWindow(), PlatformApi.key(mc.options.keyJump).getValue());
         mc.options.keyJump.setDown(down);
     }
 

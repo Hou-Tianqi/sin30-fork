@@ -17,6 +17,7 @@ import client.sin30.utils.game.RotationUtil;
 import client.sin30.utils.misc.Assets;
 import client.sin30.utils.rotation.Rotation;
 import client.sin30.utils.rotation.RotationHandler;
+import client.sin30.utils.misc.PlatformApi;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonParser;
 import net.minecraft.client.KeyMapping;
@@ -396,14 +397,14 @@ public final class AutoProtectBed extends Module {
 
     private void setSneak(boolean pressed) {
         if (mc.options == null) return;
-        KeyMapping.set(mc.options.keyShift.getKey(), pressed);
+        KeyMapping.set(PlatformApi.key(mc.options.keyShift), pressed);
         mc.options.keyShift.setDown(pressed);
         sneaked = pressed;
     }
 
     private void releaseSneak() {
         if (mc.options != null) {
-            KeyMapping.set(mc.options.keyShift.getKey(), false);
+            KeyMapping.set(PlatformApi.key(mc.options.keyShift), false);
             mc.options.keyShift.setDown(false);
         }
         sneaked = false;

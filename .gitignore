@@ -51,3 +51,13 @@ tools/certs/*.key
 # ZKM output logs (they contain plaintext class names)
 ChangeLog.txt
 ZKM_log.txt
+
+# Local build scaffolding, never part of the release tree.
+#   .gradle-home/  pinned GRADLE_USER_HOME used while probing the build offline
+#   .lwjgl/        native LWJGL binaries unpacked for the offline smoke harness
+#   .p0lab/        P0/P1 feasibility lab (JARs, extracted MC, javac output)
+#   META-INF/      stray jar metadata left at the repo root by an extraction
+.gradle-home/
+.lwjgl/
+.p0lab/
+/META-INF/

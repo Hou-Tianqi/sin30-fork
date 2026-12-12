@@ -17,6 +17,7 @@ import client.sin30.render.sin30.OrbitParticleRenderer;
 import client.sin30.render.sin30.OrbitParticleRenderer.Pass;
 import client.sin30.settings.impl.ColorSetting;
 import client.sin30.settings.impl.NumberSetting;
+import client.sin30.utils.misc.PlatformApi;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
 import io.netty.buffer.Unpooled;
@@ -221,7 +222,7 @@ public final class OrbitParticles extends Module {
         var model = mc.getItemRenderer().getModel(stack, entity.level(), entity, entity.getId() + context.ordinal());
         poses.pushPose();
         try {
-            BakedModel displayed = model.applyTransform(context, poses, leftHand);
+            BakedModel displayed = PlatformApi.applyTransform(model, context, poses, leftHand);
             if (displayed != module.measuredModel) {
                 module.bladeShape = BakedBladeShape.measure(displayed, stack);
                 module.measuredModel = displayed;

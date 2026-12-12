@@ -52,6 +52,7 @@ import client.sin30.utils.render.RenderUtil;
 import client.sin30.utils.rotation.Rotation;
 import client.sin30.utils.rotation.RotationHandler;
 import client.sin30.event.EventTarget;
+import client.sin30.utils.misc.PlatformApi;
 
 public class Scaffold extends Module {
     public static Scaffold INSTANCE;
@@ -219,8 +220,8 @@ public class Scaffold extends Module {
         if (mc != null && mc.player != null) {
             this.packetBatches.forEach(this::processBatchedPackets);
             this.packetBatches.clear();
-            boolean jumpDown = InputConstants.isKeyDown(mc.getWindow().getWindow(), mc.options.keyJump.getKey().getValue());
-            boolean shiftDown = InputConstants.isKeyDown(mc.getWindow().getWindow(), mc.options.keyShift.getKey().getValue());
+            boolean jumpDown = InputConstants.isKeyDown(mc.getWindow().getWindow(), PlatformApi.key(mc.options.keyJump).getValue());
+            boolean shiftDown = InputConstants.isKeyDown(mc.getWindow().getWindow(), PlatformApi.key(mc.options.keyShift).getValue());
             mc.options.keyJump.setDown(jumpDown);
             mc.options.keyShift.setDown(shiftDown);
             mc.options.keyUse.setDown(false);
@@ -287,7 +288,7 @@ public class Scaffold extends Module {
     public void onTick(TickEvent event) {
         if (mc.player == null) return;
         if (this.kissJumpInjected && !InputConstants.isKeyDown(mc.getWindow().getWindow(),
-                mc.options.keyJump.getKey().getValue())) {
+                PlatformApi.key(mc.options.keyJump).getValue())) {
             mc.options.keyJump.setDown(false);
             this.kissJumpInjected = false;
         }
@@ -326,7 +327,7 @@ public class Scaffold extends Module {
             this.slotActiveTick = this.slotTicks;
         }
 
-        boolean jumpHeld = InputConstants.isKeyDown(mc.getWindow().getWindow(), mc.options.keyJump.getKey().getValue());
+        boolean jumpHeld = InputConstants.isKeyDown(mc.getWindow().getWindow(), PlatformApi.key(mc.options.keyJump).getValue());
         if (this.targetYLevel == -1
                 || this.targetYLevel > (int) Math.floor(mc.player.getY()) - 1
                 || mc.player.onGround()
@@ -847,7 +848,7 @@ public class Scaffold extends Module {
         if (placementHand == null) return;
 
         Direction facing = this.currentPlacement.facing;
-        boolean jumpHeld = InputConstants.isKeyDown(mc.getWindow().getWindow(), mc.options.keyJump.getKey().getValue());
+        boolean jumpHeld = InputConstants.isKeyDown(mc.getWindow().getWindow(), PlatformApi.key(mc.options.keyJump).getValue());
         if (facing == null) return;
         if (facing == Direction.UP && !mc.player.onGround() && MovementUtil.isMoving() && !jumpHeld
                 && !this.isAcaMode()) {

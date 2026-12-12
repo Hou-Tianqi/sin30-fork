@@ -50,6 +50,7 @@ import client.sin30.utils.game.BlockUtil;
 import client.sin30.utils.game.RotationUtil;
 import client.sin30.utils.rotation.Rotation;
 import client.sin30.utils.rotation.RotationHandler;
+import client.sin30.utils.misc.PlatformApi;
 
 /** Sin30 bS Block In port adapted to Minecraft 1.20.1. */
 public final class BlockIn extends Module {
@@ -168,8 +169,8 @@ public final class BlockIn extends Module {
                 : (weakSlot != -1 ? weakSlot : strongSlot);
         if (!this.placing) this.enablePlacing();
         if (mc.options.keyAttack.isDown() || mc.options.keyUse.isDown()) this.clearAim();
-        KeyMapping.set(mc.options.keyAttack.getKey(), false);
-        KeyMapping.set(mc.options.keyUse.getKey(), false);
+        KeyMapping.set(PlatformApi.key(mc.options.keyAttack), false);
+        KeyMapping.set(PlatformApi.key(mc.options.keyUse), false);
         mc.options.keyAttack.setDown(false);
         mc.options.keyUse.setDown(false);
         this.equipPlannedSlot();
@@ -231,8 +232,8 @@ public final class BlockIn extends Module {
         long window = mc.getWindow().getWindow();
         boolean attackDown = GLFW.glfwGetMouseButton(window, GLFW.GLFW_MOUSE_BUTTON_LEFT) == GLFW.GLFW_PRESS;
         boolean useDown = GLFW.glfwGetMouseButton(window, GLFW.GLFW_MOUSE_BUTTON_RIGHT) == GLFW.GLFW_PRESS;
-        KeyMapping.set(mc.options.keyAttack.getKey(), attackDown);
-        KeyMapping.set(mc.options.keyUse.getKey(), useDown);
+        KeyMapping.set(PlatformApi.key(mc.options.keyAttack), attackDown);
+        KeyMapping.set(PlatformApi.key(mc.options.keyUse), useDown);
         mc.options.keyAttack.setDown(attackDown);
         mc.options.keyUse.setDown(useDown);
     }

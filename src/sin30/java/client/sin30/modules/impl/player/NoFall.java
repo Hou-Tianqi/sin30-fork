@@ -35,6 +35,7 @@ import client.sin30.settings.impl.ModeSetting;
 import client.sin30.utils.misc.ChatUtil;
 import client.sin30.utils.misc.PacketUtil;
 import client.sin30.utils.game.ItemUtil;
+import client.sin30.utils.misc.PlatformApi;
 
 /** Sin30 6.9.5 inspired NoFall modes adapted to Minecraft 1.20.1 packets. */
 public final class NoFall extends Module {
@@ -247,7 +248,7 @@ public final class NoFall extends Module {
     private void armGrimAcJump() {
         if (mc.options == null || mc.getWindow() == null || grimAcJumpArmed) return;
         grimAcJumpWasDown = InputConstants.isKeyDown(
-                mc.getWindow().getWindow(), mc.options.keyJump.getKey().getValue());
+                mc.getWindow().getWindow(), PlatformApi.key(mc.options.keyJump).getValue());
         grimAcJumpArmed = true;
         grimAcJumpTicks = 0;
         debugLog("JUMP_ARMED", "wasDown=" + grimAcJumpWasDown);

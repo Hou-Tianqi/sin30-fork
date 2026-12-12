@@ -123,13 +123,20 @@ tasks.register('zkmObfuscate') {
     group = 'sin30'
     description = 'Run ASM compatibility preprocessing and ZKM27 on the randomized Forge payload.'
     dependsOn 'obfuscateClasses'
-    inputs.file zkmJar
+    // -Psin30Zkm=off must not require the tool: CI (and any machine without the
+    // out-of-tree ZKM checkout) builds the diagnostic payload, so declaring a
+    // missing jar as an input would fail the task before doLast ever runs.
+    if (zkmEnabled) {
+        inputs.file zkmJar
+        outputs.file zkmChangeLog
+    }
     inputs.file file("$buildDir/rename-mapping.txt")
     outputs.file zkmOutput
-    outputs.file zkmChangeLog
     doLast {
         zkmWork.mkdirs()
-        if (!zkmJar.isFile()) throw new GradleException("ZKM jar missing: $zkmJar")
+        if (zkmEnabled && !zkmJar.isFile()) {
+            throw new GradleException("ZKM jar missing: $zkmJar")
+        }
         def inputJar = tasks.jar.archiveFile.get().asFile
         if (!inputJar.isFile()) throw new GradleException("ASM-randomized jar missing: $inputJar")
         def mappingFile = file("$buildDir/rename-mapping.txt")

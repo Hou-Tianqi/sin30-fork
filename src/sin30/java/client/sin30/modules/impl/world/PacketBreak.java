@@ -38,6 +38,7 @@ import client.sin30.utils.render.RenderUtil;
 import client.sin30.utils.rotation.Rotation;
 import client.sin30.utils.rotation.RotationHandler;
 import client.sin30.utils.rotation.RotationSmoother;
+import client.sin30.utils.misc.PlatformApi;
 
 /**
  * PacketBreak —— 点一下方块，之后由客户端替你把它挖完。
@@ -236,7 +237,7 @@ extends Module {
         Vec3 eye = mc.player.getEyePosition(1.0f);
         Vec3 look = RotationUtil.directionFromRotation(this.realRotation());
         double blockReach = mc.gameMode.getPickRange();
-        double entityReach = mc.player.getEntityReach();
+        double entityReach = PlatformApi.entityReach(mc.player);
         Vec3 end = eye.add(look.scale(Math.max(blockReach, entityReach)));
         BlockHitResult blockHit = mc.level.clip(new ClipContext(eye, end,
                 ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, mc.player));

@@ -7,7 +7,6 @@ import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
-import net.minecraftforge.client.ForgeHooksClient;
 import client.sin30.event.impl.SprintEvent;
 import client.sin30.modules.Category;
 import client.sin30.modules.Module;
@@ -16,9 +15,11 @@ import client.sin30.settings.impl.ModeSetting;
 import client.sin30.settings.impl.NumberSetting;
 import client.sin30.utils.animation.Timer;
 import client.sin30.utils.game.CpsUtil;
+import client.sin30.utils.misc.PlatformHooks;
 import client.sin30.utils.misc.ReflectionUtil;
 import client.sin30.utils.misc.UnsafeUtil;
 import client.sin30.event.EventTarget;
+import client.sin30.utils.misc.PlatformApi;
 
 public class AutoClicker extends Module {
     private final NumberSetting cps = new NumberSetting("CPS", 7, 4, 25, 1);
@@ -74,12 +75,12 @@ public class AutoClicker extends Module {
                 this.invokeStartAttack();
                 break;
             case "Key":
-                KeyMapping.click(mc.options.keyAttack.getKey());
+                KeyMapping.click(PlatformApi.key(mc.options.keyAttack));
                 break;
             case "Mouse":
-                ForgeHooksClient.onMouseButtonPre(mc.options.keyAttack.getKey().getValue(), 1, 0);
-                KeyMapping.click(mc.options.keyAttack.getKey());
-                ForgeHooksClient.onMouseButtonPost(mc.options.keyAttack.getKey().getValue(), 1, 0);
+                PlatformHooks.onMouseButtonPre(PlatformApi.key(mc.options.keyAttack).getValue(), 1, 0);
+                KeyMapping.click(PlatformApi.key(mc.options.keyAttack));
+                PlatformHooks.onMouseButtonPost(PlatformApi.key(mc.options.keyAttack).getValue(), 1, 0);
                 break;
         }
         this.leftClickTimer.reset();
@@ -126,12 +127,12 @@ public class AutoClicker extends Module {
                 this.invokeStartUseItem();
                 break;
             case "Key":
-                KeyMapping.click(mc.options.keyUse.getKey());
+                KeyMapping.click(PlatformApi.key(mc.options.keyUse));
                 break;
             case "Mouse":
-                ForgeHooksClient.onMouseButtonPre(mc.options.keyUse.getKey().getValue(), 1, 0);
-                KeyMapping.click(mc.options.keyUse.getKey());
-                ForgeHooksClient.onMouseButtonPost(mc.options.keyUse.getKey().getValue(), 1, 0);
+                PlatformHooks.onMouseButtonPre(PlatformApi.key(mc.options.keyUse).getValue(), 1, 0);
+                KeyMapping.click(PlatformApi.key(mc.options.keyUse));
+                PlatformHooks.onMouseButtonPost(PlatformApi.key(mc.options.keyUse).getValue(), 1, 0);
                 break;
         }
         ReflectionUtil.setRightClickDelay(0);

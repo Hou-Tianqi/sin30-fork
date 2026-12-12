@@ -3,7 +3,7 @@ sourceSets {
     main {
         java.setSrcDirs(['src/sin30/java'])
         resources.setSrcDirs(['src/sin30/resources'])
-        resources.setIncludes(['mapping.srg', 'assets/sin30/**'])
+        resources.setIncludes(['mapping.srg', 'mappings/**', 'assets/sin30/**'])
     }
 }
 

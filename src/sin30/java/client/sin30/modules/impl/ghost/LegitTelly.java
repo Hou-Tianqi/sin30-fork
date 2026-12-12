@@ -30,6 +30,7 @@ import net.minecraft.client.KeyMapping;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.world.phys.AABB;
 import client.sin30.utils.render.RenderUtil;
+import client.sin30.utils.misc.PlatformApi;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -3800,7 +3801,7 @@ public class LegitTelly extends Module {
 
     private int keyCode(String key) {
         KeyMapping mapping = mapping(key);
-        return mapping == null ? -1 : mapping.getKey().getValue();
+        return mapping == null ? -1 : PlatformApi.key(mapping).getValue();
     }
 
     private boolean isPressed(String key) {

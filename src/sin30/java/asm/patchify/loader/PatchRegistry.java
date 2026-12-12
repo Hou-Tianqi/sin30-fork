@@ -31,11 +31,34 @@ public final class PatchRegistry {
         synchronized (PATCHES) {
             if (!PATCHES.contains(patchClass)) {
                 PATCHES.add(patchClass);
-                LOGGER.debug("Registered patch {} -> {}", patchClass.getName(), annotation.value().getName());
+                LOGGER.debug("Registered patch {} -> {}", patchClass.getName(), targetName(annotation));
             }
         }
     }
 
+    /**
+     * Resolves the annotation's target name without evaluating {@link Patch#value()}.
+     *
+     * <p>Reading {@code value()} makes the JVM resolve the class literal stored in the
+     * annotation, and on a runtime that does not ship that class — a vanilla jar for
+     * every Minecraft target, or any runtime for an optional-mod target — resolution
+     * throws {@link java.lang.reflect.TypeNotPresentException}. Since this runs while
+     * the patch list is being built, one unresolvable patch would abort registration of
+     * all of them. {@link Patch#className()} is a plain string and always readable.
+     */
+    static String targetName(Patch annotation) {
+        String explicit = annotation.className();
+        if (!explicit.isEmpty()) {
+            return explicit;
+        }
+        try {
+            return annotation.value().getName();
+        } catch (Throwable t) {
+            // The value is only needed for a log line; the transformer resolves the
+            // target again itself and reports its own failures.
+            return "<unresolved>";
+        }
+    }
     public static List<Class<?>> getPatches() {
         synchronized (PATCHES) {
             return Collections.unmodifiableList(new ArrayList<>(PATCHES));

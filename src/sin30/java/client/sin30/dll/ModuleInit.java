@@ -1,6 +1,7 @@
 package client.sin30.dll;
 
 import asm.patchify.loader.ClassAgent;
+import client.sin30.asm.PayloadRemap;
 import java.io.InputStream;
 import java.lang.instrument.Instrumentation;
 import java.lang.reflect.Method;
@@ -21,6 +22,10 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.ClassWriter;
+import org.objectweb.asm.commons.ClassRemapper;
+import org.objectweb.asm.commons.Remapper;
 
 /**
  * One-shot bootstrap that is loaded by a throwaway {@code URLClassLoader}
@@ -130,6 +135,8 @@ public final class ModuleInit {
             }
         }
 
+        int rewritten = remapPendingClasses(gameLoader, pendingClasses);
+
         int classCount = definePassUntilFixedPoint(defineClass, findLoadedClass, gameLoader, pendingClasses);
 
         if (!pendingClasses.isEmpty()) {
@@ -150,8 +157,8 @@ public final class ModuleInit {
         System.setProperty(RESOURCES_PROP, resourceDir.toAbsolutePath().toString());
 
         long ms = (System.nanoTime() - t0) / 1_000_000L;
-        LOGGER.info("Defined {} classes, extracted {} resources to {} ({} ms)",
-                classCount, resourceCount, resourceDir, ms);
+        LOGGER.info("Defined {} classes ({} rewritten), extracted {} resources to {} ({} ms)",
+                classCount, rewritten, resourceCount, resourceDir, ms);
 
         try {
             trace("before ClientInit Class.forName");
@@ -218,6 +225,68 @@ public final class ModuleInit {
         try {
             System.err.print("[sin30-bootstrap] " + line);
         } catch (Throwable ignored) {
+        }
+    }
+
+    /**
+     * Rewrites every pending class from the names it was built with to the names
+     * the live jar actually uses.
+     *
+     * <p>The payload is packaged as SRG (class names mojmap, members
+     * {@code m_91383_}) because {@code reobfJar} runs before packaging. A Forge
+     * runtime uses the same SRG, so nothing changes there. A vanilla runtime uses
+     * ProGuard names, where 186 of 579 payload classes would otherwise name a
+     * type that does not exist and throw {@code NoClassDefFoundError} as soon as
+     * any referencing method ran.
+     *
+     * <p>This must happen here rather than at build time: one artifact has to
+     * serve both runtimes, and the decision depends on the live jar.
+     *
+     * @return how many classes were rewritten, for the bootstrap log
+     */
+    private static int remapPendingClasses(ClassLoader gameLoader,
+                                           LinkedHashMap<String, byte[]> pending) {
+        try {
+            Remapper remapper = PayloadRemap.forRuntime(gameLoader);
+            if (remapper == null) {
+                LOGGER.info("Payload naming already matches the live jar; nothing to rewrite");
+                return 0;
+            }
+            int rewritten = 0;
+            Map<String, byte[]> out = new LinkedHashMap<>(pending.size());
+            for (Map.Entry<String, byte[]> entry : pending.entrySet()) {
+                try {
+                    ClassReader reader = new ClassReader(entry.getValue());
+                    ClassWriter writer = new ClassWriter(0);
+                    reader.accept(new ClassRemapper(writer, remapper), 0);
+                    byte[] bytes = writer.toByteArray();
+                    // The class's own name is rewritten too, so the key handed to
+                    // defineClass has to follow: defineClass rejects a name that
+                    // disagrees with the bytes, and the fixed-point pass keys on
+                    // it when checking findLoadedClass.
+                    String newName = remapper.map(entry.getKey().replace('.', '/'));
+                    String dotted = newName == null
+                            ? entry.getKey()
+                            : newName.replace('/', '.');
+                    out.put(dotted, bytes);
+                    if (!java.util.Arrays.equals(bytes, entry.getValue())) rewritten++;
+                } catch (Throwable t) {
+                    // A class that cannot be rewritten is kept verbatim: it may
+                    // reference nothing outside the payload, in which case it still
+                    // works, and dropping it would guarantee failure.
+                    LOGGER.warn("Could not rewrite {}: {}", entry.getKey(), t.toString());
+                    out.put(entry.getKey(), entry.getValue());
+                }
+            }
+            pending.clear();
+            pending.putAll(out);
+            LOGGER.info("Rewrote {} of {} payload classes for the live jar", rewritten, out.size());
+            return rewritten;
+        } catch (Throwable t) {
+            // Never abort the bootstrap here: an unrewritten payload yields a clear
+            // linkage error, while throwing would hide it behind a bootstrap failure.
+            LOGGER.error("Payload rewrite failed; continuing with build-time names", t);
+            return 0;
         }
     }
 

@@ -38,6 +38,7 @@ import client.sin30.utils.misc.ChatUtil;
 import client.sin30.utils.misc.PacketUtil;
 import client.sin30.utils.rotation.Rotation;
 import client.sin30.utils.rotation.RotationHandler;
+import client.sin30.utils.misc.PlatformApi;
 
 
 public final class Displace extends Module {
@@ -425,7 +426,7 @@ public final class Displace extends Module {
         
         
         
-        double range = mc.player.getEntityReach();
+        double range = PlatformApi.entityReach(mc.player);
         return RayTraceUtil.rayTraceForEntity(rotation, range, 0.0f, mc.player, target, false)
                 instanceof EntityHitResult hit && hit.getEntity() == target;
     }

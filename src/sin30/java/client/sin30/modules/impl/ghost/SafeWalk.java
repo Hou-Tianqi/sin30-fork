@@ -5,6 +5,7 @@ import client.sin30.event.impl.MotionEvent;
 import client.sin30.modules.Category;
 import client.sin30.modules.Module;
 import client.sin30.event.EventTarget;
+import client.sin30.utils.misc.PlatformApi;
 import org.lwjgl.glfw.GLFW;
 
 public class SafeWalk
@@ -31,7 +32,7 @@ extends Module {
     }
 
     private static boolean isSneakKeyDown() {
-        InputConstants.Key key = mc.options.keyShift.getKey();
+        InputConstants.Key key = PlatformApi.key(mc.options.keyShift);
         if (key.getValue() < 0) return false;
         long window = mc.getWindow().getWindow();
         return key.getType() == InputConstants.Type.MOUSE

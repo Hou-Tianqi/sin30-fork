@@ -1,6 +1,7 @@
 package client.sin30.render.orbit;
 
 import client.sin30.render.orbit.OrbitMotion.Point;
+import client.sin30.utils.misc.PlatformApi;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.client.renderer.block.model.BakedQuad;
@@ -17,7 +18,7 @@ public final class BakedBladeShape {
         if (model.isCustomRenderer()) return BladeOrbit.GENERATED;
         List<Point[]> silhouette = new ArrayList<>(), caps = new ArrayList<>();
         RandomSource random = RandomSource.create(42);
-        for (BakedModel pass : model.getRenderPasses(stack, true)) {
+        for (BakedModel pass : PlatformApi.renderPasses(model, stack)) {
             for (Direction face : Direction.values()) {
                 random.setSeed(42);
                 collect(pass.getQuads(null, face, random), silhouette, caps);

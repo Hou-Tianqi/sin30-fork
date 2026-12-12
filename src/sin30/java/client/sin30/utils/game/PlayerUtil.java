@@ -26,6 +26,7 @@ import client.sin30.utils.game.RotationUtil;
 import client.sin30.utils.misc.ChatUtil;
 import client.sin30.utils.misc.ReflectionUtil;
 import client.sin30.utils.rotation.Rotation;
+import client.sin30.utils.misc.PlatformApi;
 
 public final class PlayerUtil
 extends ClientBase {
@@ -73,7 +74,7 @@ extends ClientBase {
     }
 
     public static void click(int button, boolean pressed) {
-        InputConstants.Key key = button == 0 ? mc.options.keyAttack.getKey() : mc.options.keyUse.getKey();
+        InputConstants.Key key = button == 0 ? PlatformApi.key(mc.options.keyAttack) : PlatformApi.key(mc.options.keyUse);
         KeyMapping.set(key, pressed);
         if (pressed) {
             KeyMapping.click(key);

@@ -57,24 +57,45 @@ jobject find_game_class_loader(JavaVM* vm, JNIEnv* env) {
     log::info("GetLoadedClasses returned %d classes", (int)count);
 
     jobject game_loader = nullptr;
-    const char* needle = "Lnet/minecraft/client/Minecraft;";
+    const char* matched = nullptr;
 
-    for (jint i = 0; i < count && !game_loader; ++i) {
-        char* sig = nullptr;
-        if (jvmti->GetClassSignature(classes[i], &sig, nullptr) != JVMTI_ERROR_NONE) continue;
-        if (sig && std::strcmp(sig, needle) == 0) {
-            log::info("Matched class signature %s", sig);
-            game_loader = class_loader_of(env, classes[i]);
+    // Anchor candidates, tried in order.
+    //
+    // A vanilla release jar is fully ProGuard-obfuscated: net/minecraft/client/
+    // Minecraft only exists when a modding platform supplies an unobfuscated
+    // (mojmap) runtime, so it must be tried first to preserve the behaviour of
+    // modded installations. When it is absent we fall back to classes Mojang
+    // never obfuscates, which are present in every release:
+    //   * net/minecraft/client/main/Main - the launch entry named by the
+    //     version json, so the obfuscator cannot rename it.
+    //   * net/minecraft/client/ClientBrandRetriever - carries @DontObfuscate.
+    static const char* const kAnchors[] = {
+        "Lnet/minecraft/client/Minecraft;",
+        "Lnet/minecraft/client/main/Main;",
+        "Lnet/minecraft/client/ClientBrandRetriever;",
+    };
+
+    for (size_t a = 0; a < sizeof(kAnchors) / sizeof(kAnchors[0]) && !game_loader; ++a) {
+        const char* needle = kAnchors[a];
+        for (jint i = 0; i < count && !game_loader; ++i) {
+            char* sig = nullptr;
+            if (jvmti->GetClassSignature(classes[i], &sig, nullptr) != JVMTI_ERROR_NONE) continue;
+            if (sig && std::strcmp(sig, needle) == 0) {
+                log::info("Matched class signature %s", sig);
+                game_loader = class_loader_of(env, classes[i]);
+                if (game_loader) matched = needle;
+            }
+            if (sig) jvmti->Deallocate((unsigned char*)sig);
         }
-        if (sig) jvmti->Deallocate((unsigned char*)sig);
     }
 
     jvmti->Deallocate((unsigned char*)classes);
 
     if (!game_loader) {
-        log::error("Minecraft class not found among loaded classes");
+        log::error("No game class anchor found among loaded classes");
         return nullptr;
     }
+    log::info("Game class loader resolved via anchor %s", matched);
     return game_loader;
 }
 

@@ -16,11 +16,12 @@ import org.joml.Vector3f;
 import org.joml.Vector4d;
 import org.joml.Vector4f;
 import client.sin30.ClientBase;
+import client.sin30.utils.misc.PlatformApi;
 
 public class EntityUtil
 extends ClientBase {
     public static boolean isVisible(Entity entity) {
-        Frustum frustum = mc.levelRenderer.getFrustum();
+        Frustum frustum = PlatformApi.frustum(mc.levelRenderer);
         return frustum.isVisible(entity.getBoundingBox());
     }
 

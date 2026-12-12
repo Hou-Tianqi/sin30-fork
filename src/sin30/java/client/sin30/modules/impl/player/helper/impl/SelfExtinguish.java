@@ -15,8 +15,6 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.VoxelShape;
-import net.minecraftforge.common.ForgeHooks;
-import net.minecraftforge.event.ForgeEventFactory;
 import client.sin30.event.impl.PreMotionEvent;
 import client.sin30.event.impl.TickEvent;
 import client.sin30.modules.impl.player.Helper;
@@ -25,6 +23,7 @@ import client.sin30.utils.game.ItemUtil;
 import client.sin30.utils.game.PlayerUtil;
 import client.sin30.utils.misc.ChatUtil;
 import client.sin30.utils.misc.PacketUtil;
+import client.sin30.utils.misc.PlatformHooks;
 import client.sin30.utils.misc.ReflectionUtil;
 import client.sin30.utils.rotation.Rotation;
 
@@ -122,16 +121,17 @@ extends HelperBase {
         if (player.getCooldowns().isOnCooldown(heldStack.getItem())) {
             return InteractionResult.PASS;
         }
-        InteractionResult forgeResult = ForgeHooks.onItemRightClick(player, interactionHand);
-        if (forgeResult != null) {
-            return forgeResult;
+        // Loader hook when one is present; null means "no loader handled it".
+        Object forgeResult = PlatformHooks.onItemRightClick(player, interactionHand);
+        if (forgeResult instanceof InteractionResult handled) {
+            return handled;
         }
         InteractionResultHolder resultHolder = heldStack.use(level, player, interactionHand);
         ItemStack resultStack = (ItemStack)resultHolder.getObject();
         if (resultStack != heldStack) {
             player.setItemInHand(interactionHand, resultStack);
             if (resultStack.isEmpty()) {
-                ForgeEventFactory.onPlayerDestroyItem(player, heldStack, interactionHand);
+                PlatformHooks.onPlayerDestroyItem(player, heldStack, interactionHand);
             }
         }
         return resultHolder.getResult();

@@ -1,0 +1,121 @@
+name: build
+
+# The payload is a Windows-only artifact: sin30°.dll is an MSVC x64 DLL that
+# embeds the JAR. A runner is the only realistic way to produce it from this
+# tree, because ForgeGradle has to pull ~700 MB of Mojang/Forge libraries and
+# the local link to maven.minecraftforge.net sits around 45 KB/s.
+on:
+  push:
+    branches: [master]
+    paths-ignore:
+      - 'docs/**'
+      - '**.md'
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      zkm:
+        description: 'Run the ZKM27 obfuscation stage (needs the out-of-tree ../obf tool)'
+        type: boolean
+        default: false
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 90
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # JDK 17 exactly: JDK 21/25 break Lombok and ZKM, and the DLL needs the
+      # JDK 17 jni.h / jvmti.h that CMake picks up through JAVA_HOME.
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+
+      - name: Set up MSVC (x64) and CMake
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Report toolchain
+        shell: pwsh
+        run: |
+          java -version
+          cmake --version
+          echo "JAVA_HOME=$env:JAVA_HOME"
+
+      # ForgeGradle writes its caches under GRADLE_USER_HOME. Pointing it at a
+      # stable path is what makes the cache step below able to hit: the default
+      # user profile path varies per runner image.
+      - name: Point Gradle at a cacheable home
+        shell: pwsh
+        run: echo "GRADLE_USER_HOME=$env:USERPROFILE\.gradle" >> $env:GITHUB_ENV
+
+      - name: Cache ForgeGradle downloads
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches/forge_gradle
+            ~/.gradle/caches/modules-2
+          key: forge-${{ runner.os }}-${{ hashFiles('gradle.properties', 'build.gradle') }}
+          restore-keys: |
+            forge-${{ runner.os }}-
+
+      # -SkipZkm: ZelixKlassMaster is a licensed tool kept outside this tree
+      # (../obf), so a CI checkout cannot run it. The payload then stops at the
+      # ASM class-randomization stage - the diagnostic shape documented in
+      # obfuscation.gradle. Same jar + dll, minus the commercial obfuscator.
+      # -SkipNativeTests: HardwareBridgeTests asserts real registry/WMI values
+      # and needs a live OpenGL context, which a hosted runner has neither of.
+      - name: Build jar + dll
+        shell: pwsh
+        run: |
+          $buildArgs = @()
+          if ('${{ inputs.zkm }}' -ne 'true') { $buildArgs += '-SkipZkm' }
+          $buildArgs += '-SkipNativeTests'
+          ./Build.ps1 @buildArgs
+
+      - name: Native tests (informational)
+        if: always()
+        shell: pwsh
+        continue-on-error: true
+        run: ctest --test-dir native/build -C Release --output-on-failure
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: sin30-windows-x64-${{ github.sha }}
+          path: |
+            build/dist/*.jar
+            build/dist/*.dll
+            build/dist/verification.json
+            build/dist/module-inventory.json
+            build/rename-mapping.txt
+            build/sin30*.zip
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Job summary
+        if: always()
+        shell: pwsh
+        run: |
+          $v = 'build/dist/verification.json'
+          if (Test-Path $v) {
+            $r = Get-Content $v -Raw | ConvertFrom-Json
+            "### sin30 build" | Out-File $env:GITHUB_STEP_SUMMARY -Append
+            "" | Out-File $env:GITHUB_STEP_SUMMARY -Append
+            "| artifact | bytes | sha256 |" | Out-File $env:GITHUB_STEP_SUMMARY -Append
+            "|---|---:|---|" | Out-File $env:GITHUB_STEP_SUMMARY -Append
+            if ($r.Jar) { "| ``$($r.Jar.Name)`` | $($r.Jar.Bytes) | ``$($r.Jar.Sha256)`` |" | Out-File $env:GITHUB_STEP_SUMMARY -Append }
+            if ($r.Dll) { "| ``$($r.Dll.Name)`` | $($r.Dll.Bytes) | ``$($r.Dll.Sha256)`` |" | Out-File $env:GITHUB_STEP_SUMMARY -Append }
+            "" | Out-File $env:GITHUB_STEP_SUMMARY -Append
+            "**modules:** $($r.Modules)  |  **verify:** $(if ($r.Ok) { 'ok' } else { 'FAILED' })" | Out-File $env:GITHUB_STEP_SUMMARY -Append
+          }

@@ -19,7 +19,6 @@ import net.minecraft.world.inventory.BrewingStandMenu;
 import net.minecraft.world.phys.Vec3;
 import sun.misc.Unsafe;
 import client.sin30.ClientBase;
-import client.sin30.Sin30Client;
 
 public final class ReflectionUtil {
     private static final MethodHandles.Lookup lookup = MethodHandles.lookup();
@@ -127,7 +126,7 @@ public final class ReflectionUtil {
 
     public static float getYRot(ServerboundMovePlayerPacket packet) {
         if (ClientBase.mc.gameMode == null) return 0.0f;
-        Field field = findField(packet.getClass(), Sin30Client.isMCPMapped ? "f_134121_" : "yRot");
+        Field field = findField(packet.getClass(), "yRot");
         try {
             return field.getFloat(packet);
         } catch (Exception ex) {
@@ -138,7 +137,7 @@ public final class ReflectionUtil {
 
     public static float getXRot(ServerboundMovePlayerPacket packet) {
         if (ClientBase.mc.gameMode == null) return 0.0f;
-        Field field = findField(packet.getClass(), Sin30Client.isMCPMapped ? "f_134122_" : "xRot");
+        Field field = findField(packet.getClass(), "xRot");
         try {
             return field.getFloat(packet);
         } catch (Exception ex) {
@@ -149,7 +148,7 @@ public final class ReflectionUtil {
 
     public static void setYRot(ServerboundMovePlayerPacket packet, float yaw) {
         if (ClientBase.mc.gameMode == null) return;
-        Field field = findField(packet.getClass(), Sin30Client.isMCPMapped ? "f_134121_" : "yRot");
+        Field field = findField(packet.getClass(), "yRot");
         try {
             field.setFloat(packet, yaw);
         } catch (Exception ex) {
@@ -158,7 +157,7 @@ public final class ReflectionUtil {
     }
 
     public static void setDepthBufferId(RenderTarget renderTarget, int depthBufferId) {
-        Field field = findField(renderTarget.getClass(), Sin30Client.isMCPMapped ? "f_83924_" : "depthBufferId");
+        Field field = findField(renderTarget.getClass(), "depthBufferId");
         try {
             field.setInt(renderTarget, depthBufferId);
         } catch (Exception ex) {
@@ -168,7 +167,7 @@ public final class ReflectionUtil {
 
     public static void setXRot(ServerboundMovePlayerPacket packet, float pitch) {
         if (ClientBase.mc.gameMode == null) return;
-        Field field = findField(packet.getClass(), Sin30Client.isMCPMapped ? "f_134122_" : "xRot");
+        Field field = findField(packet.getClass(), "xRot");
         try {
             field.setFloat(packet, pitch);
         } catch (Exception ex) {
@@ -178,7 +177,7 @@ public final class ReflectionUtil {
 
     public static Container getBrewingStand(BrewingStandMenu menu) {
         if (menu == null) return null;
-        Field field = findField(menu.getClass(), Sin30Client.isMCPMapped ? "f_39086_" : "brewingStand");
+        Field field = findField(menu.getClass(), "brewingStand");
         try {
             return (Container) field.get(menu);
         } catch (Exception ex) {
@@ -195,16 +194,60 @@ public final class ReflectionUtil {
         for (Class<?> c = clazz; c != null; c = c.getSuperclass()) {
             for (String name : fieldNames) {
                 if (name == null) continue;
-                try {
-                    Field field = c.getDeclaredField(name);
-                    field.setAccessible(true);
-                    return field;
-                } catch (Exception e) {
-                    last = e;
+                // Translate the source name for the live naming scheme. Names
+                // that are already runtime names (a caller passing "f_20954_"
+                // as a fallback) are not keys in the mapping table and pass
+                // through unchanged, so mixing both spellings in one call stays
+                // safe.
+                String mapped = client.sin30.asm.Bootstrap.remapField(
+                        c.getName().replace('.', '/'), name);
+                for (String candidate : mapped.equals(name) ? new String[]{name} : new String[]{mapped, name}) {
+                    try {
+                        Field field = c.getDeclaredField(candidate);
+                        field.setAccessible(true);
+                        return field;
+                    } catch (Exception e) {
+                        last = e;
+                    }
                 }
             }
         }
         throw new ReflectionException(last);
+    }
+
+    /**
+     * Builds a JVM method descriptor for a parameter list, so {@code findMethod}
+     * can look the method up in the mapping table.
+     *
+     * <p>Note the descriptor covers parameters only: the return type is
+     * irrelevant for resolution, and callers here never know it, so a
+     * {@code void} tail is used. Mapping keys are built the same way for the
+     * method's own descriptor, which does include the return type — see {@link
+     * client.sin30.asm.Bootstrap#remapMethod}, whose table entries carry the
+     * full descriptor. To avoid a mismatch this helper is only used as a
+     * best-effort hint; the untranslated name is always tried afterwards.
+     */
+    private static String descriptorOf(Class<?>[] parameterTypes) {
+        if (parameterTypes == null || parameterTypes.length == 0) return "()V";
+        StringBuilder sb = new StringBuilder("(");
+        for (Class<?> p : parameterTypes) {
+            sb.append(descriptorOf(p));
+        }
+        return sb.append(")V").toString();
+    }
+
+    private static String descriptorOf(Class<?> type) {
+        if (type == void.class)   return "V";
+        if (type == boolean.class) return "Z";
+        if (type == byte.class)   return "B";
+        if (type == char.class)   return "C";
+        if (type == short.class)  return "S";
+        if (type == int.class)    return "I";
+        if (type == long.class)   return "J";
+        if (type == float.class)  return "F";
+        if (type == double.class) return "D";
+        if (type.isArray())       return "[" + descriptorOf(type.getComponentType());
+        return "L" + type.getName().replace('.', '/') + ";";
     }
 
     private static Method findMethod(Class<?> clazz, Class<?>[] parameterTypes, String... methodNames) {
@@ -215,12 +258,18 @@ public final class ReflectionUtil {
         for (Class<?> c = clazz; c != null; c = c.getSuperclass()) {
             for (String name : methodNames) {
                 if (name == null) continue;
-                try {
-                    Method method = c.getDeclaredMethod(name, parameterTypes);
-                    method.setAccessible(true);
-                    return method;
-                } catch (Exception exception) {
-                    last = exception;
+                // Same translation as findField: a caller may pass a readable
+                // name, an already-runtime name, or both as fallbacks.
+                String mapped = client.sin30.asm.Bootstrap.remapMethod(
+                        c.getName().replace('.', '/'), name, descriptorOf(parameterTypes));
+                for (String candidate : mapped.equals(name) ? new String[]{name} : new String[]{mapped, name}) {
+                    try {
+                        Method method = c.getDeclaredMethod(candidate, parameterTypes);
+                        method.setAccessible(true);
+                        return method;
+                    } catch (Exception exception) {
+                        last = exception;
+                    }
                 }
             }
         }
