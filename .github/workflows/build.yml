@@ -78,9 +78,12 @@ jobs:
       - name: Build jar + dll
         shell: pwsh
         run: |
-          $buildArgs = @()
-          if ('${{ inputs.zkm }}' -ne 'true') { $buildArgs += '-SkipZkm' }
-          $buildArgs += '-SkipNativeTests'
+          # Hashtable splatting, not array splatting: an array of strings is
+          # bound positionally, so '-SkipZkm' would silently land in a switch
+          # that gets ignored and the run would still call the ZKM tool that a
+          # CI checkout cannot have. Named keys bind by name.
+          $buildArgs = @{ SkipNativeTests = $true }
+          if ('${{ inputs.zkm }}' -ne 'true') { $buildArgs.SkipZkm = $true }
           ./Build.ps1 @buildArgs
 
       - name: Native tests (informational)
