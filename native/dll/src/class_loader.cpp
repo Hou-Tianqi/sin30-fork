@@ -69,10 +69,18 @@ jobject find_game_class_loader(JavaVM* vm, JNIEnv* env) {
     //   * net/minecraft/client/main/Main - the launch entry named by the
     //     version json, so the obfuscator cannot rename it.
     //   * net/minecraft/client/ClientBrandRetriever - carries @DontObfuscate.
+    //
+    // Fabric is the third case and needs its own anchor: its loader rewrites the
+    // game jar to intermediary names, so Main and ClientBrandRetriever are gone
+    // too (only members survive under those owners, not the class files) and
+    // every anchor above misses. class_310 is the intermediary id of the client
+    // class and is stable across 1.14 - 1.21.x, which is why it can be named
+    // literally here while the ProGuard name around it keeps changing.
     static const char* const kAnchors[] = {
         "Lnet/minecraft/client/Minecraft;",
         "Lnet/minecraft/client/main/Main;",
         "Lnet/minecraft/client/ClientBrandRetriever;",
+        "Lnet/minecraft/class_310;",
     };
 
     for (size_t a = 0; a < sizeof(kAnchors) / sizeof(kAnchors[0]) && !game_loader; ++a) {

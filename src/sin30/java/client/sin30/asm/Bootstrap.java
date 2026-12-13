@@ -41,6 +41,18 @@ public final class Bootstrap {
 
     private static volatile boolean initialized = false;
     private static volatile boolean runtimeIsObfuscated = false;
+    private static volatile boolean runtimeIsIntermediary = false;
+
+    /**
+     * Probe class for a Fabric runtime.
+     *
+     * <p>{@code class_310} is {@code Minecraft} in intermediary naming, and the
+     * number is stable across 1.20.1 through 1.21.11 — the intermediary namespace
+     * is explicitly designed to keep one class name forever, which is what lets a
+     * single payload target a whole version range. A string lookup is used
+     * because the class has no readable name to reference at compile time.
+     */
+    private static final String INTERMEDIARY_PROBE = "net.minecraft.class_310";
 
     /**
      * Adapter exposing the static helpers through the framework-level {@link
@@ -81,7 +93,8 @@ public final class Bootstrap {
         if (initialized) return;
         initialized = true;
         long t0 = System.nanoTime();
-        runtimeIsObfuscated = detectObfuscatedRuntime();
+        runtimeIsIntermediary = detectIntermediaryRuntime();
+        runtimeIsObfuscated = runtimeIsIntermediary || detectObfuscatedRuntime();
         if (runtimeIsObfuscated) {
             loadMappings();
         }
@@ -89,8 +102,36 @@ public final class Bootstrap {
         MappingRegistry.install(PROVIDER);
         long ms = (System.nanoTime() - t0) / 1_000_000L;
         LOGGER.info("Runtime names = {} (methods={}, fields={}, loaded in {} ms)",
-                runtimeIsObfuscated ? "obfuscated" : "readable",
+                runtimeIsIntermediary ? "intermediary"
+                        : runtimeIsObfuscated ? "obfuscated" : "readable",
                 data.methods.size(), data.fields.size(), ms);
+    }
+
+    /**
+     * @return {@code true} when the live game names classes in Fabric's
+     *         intermediary namespace.
+     *
+     * <p>This must be tested before {@link #detectObfuscatedRuntime()}: a
+     * Fabric runtime also renames members, so the tick probe alone reports it as
+     * merely "obfuscated" and the loader then picks a ProGuard table, which
+     * describes names that Fabric does not use. The loader does not rewrite the
+     * jar on disk either — it renames lookups inside its own class loader — so the
+     * only reliable signal is whether an intermediary class name resolves.
+     */
+    private static boolean detectIntermediaryRuntime() {
+        for (ClassLoader loader : new ClassLoader[]{
+                Bootstrap.class.getClassLoader(), ClassLoader.getSystemClassLoader()}) {
+            if (loader == null) continue;
+            try {
+                Class.forName(INTERMEDIARY_PROBE, false, loader);
+                return true;
+            } catch (ClassNotFoundException | LinkageError ignored) {
+                // Not this loader; try the next.
+            } catch (Throwable t) {
+                LOGGER.warn("Could not probe {} for naming detection: {}", INTERMEDIARY_PROBE, t.toString());
+            }
+        }
+        return false;
     }
 
     /**
@@ -126,6 +167,24 @@ public final class Bootstrap {
      * used when nothing better exists.
      */
     private static void loadMappings() {
+        // Fabric is a separate path rather than another candidate: its table is not
+        // a file that can be picked from the bundle, it is a composition of two
+        // (ProGuard export + tiny), and the payload leg differs by how the jar was
+        // reobf'd. Reusing PayloadRemap's composition is deliberate — the bytecode
+        // rewriter and the annotation rewriter must resolve to the identical
+        // intermediary name, or a handler binds to a method the payload never calls.
+        if (runtimeIsIntermediary) {
+            MappingData composed = PayloadRemap.composeIntermediaryTable(
+                    Bootstrap.class.getClassLoader(), PayloadRemap.payloadIsSrg());
+            if (composed != null && composed.size() > 0) {
+                data = composed;
+                LOGGER.info("Using composed intermediary table for Fabric runtime");
+                return;
+            }
+            LOGGER.warn("Fabric runtime detected but no intermediary table could be composed; "
+                    + "patch annotation names will stay readable and handlers will not bind");
+            return;
+        }
         MappingData rejected = null;
         for (MappingBundle.Candidate candidate : MappingBundle.candidates(runtimeIsObfuscated)) {
             try (InputStream is = candidate.open()) {

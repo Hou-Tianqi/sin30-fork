@@ -142,7 +142,49 @@ final class MappingBundle {
         return new String[]{
                 "mappings/" + v + "/client_mappings.txt",
                 "mappings/" + v + "/mapping.srg",
+                // Fabric runs on intermediary names, so a tiny table is the only
+                // one of the three that describes its runtime. It is listed last
+                // because it is the largest file by an order of magnitude and the
+                // other two are preferred when a version has both.
+                "mappings/" + v + "/mappings.tiny",
         };
+    }
+
+    /**
+     * Lists the mapping candidates shipped for one <i>specific</i> version,
+     * independent of the version the running game reports.
+     *
+     * <p>{@link #candidates(boolean)} is keyed to the live jar, which is wrong
+     * for the Fabric intermediary chain: there the payload was compiled against
+     * the baseline ({@code 1.20.1}) names, so the ProGuard export and the tiny
+     * table must come from <i>that same baseline</i> — not from the version the
+     * game happens to be. {@link PayloadRemap} uses this to anchor the
+     * {@code readable -> intermediary} composition to the baseline, which is
+     * exactly the "anchor once" route that survives a game-version jump.
+     *
+     * @param v         the version whose bundle entries to list (e.g.
+     *                  {@code "1.20.1"})
+     * @param obfuscated {@code true} when the payload side renames members
+     * @return every baseline table worth trying, most specific first; the same
+     *         shape and resource plumbing as {@link #candidates(boolean)}
+     */
+    static List<Candidate> candidatesForVersion(String v, boolean obfuscated) {
+        List<Candidate> out = new ArrayList<>();
+        if (!obfuscated) return out;
+        for (String rel : versionedEntries(v)) {
+            if (exists(rel)) out.add(new Candidate(rel, false));
+        }
+        // The baseline's {@code mapping.srg} still lives at the resource root in
+        // this tree (it is the Forge release table, not a per-version bundle
+        // entry), so it must be reachable through the same fallback the live
+        // path uses. Without it an SRG payload cannot recover its readable names.
+        for (String rel : new String[]{"mapping.srg", "client_mappings.txt"}) {
+            if (exists(rel)) out.add(new Candidate(rel, false));
+        }
+        if (out.isEmpty()) {
+            LOGGER.warn("No mapping table found for version {} (checked mappings/{})", v, v);
+        }
+        return out;
     }
 
     /** @return the running game version, e.g. {@code 1.20.1}. */

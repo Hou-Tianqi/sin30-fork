@@ -12,7 +12,7 @@ import java.util.Map;
  * Name-translation tables, populated from one of the mapping file formats the
  * game ships in.
  *
- * <p>Two formats are supported because Minecraft exposes two very different
+ * <p>Three formats are supported because Minecraft exposes three very different
  * naming schemes depending on how it is launched:
  *
  * <ul>
@@ -22,6 +22,10 @@ import java.util.Map;
  *       alongside every version's json. This is what a <i>vanilla</i> runtime
  *       needs, because there the live jar carries ProGuard names ({@code s},
  *       {@code b}) rather than SRG ones.</li>
+ *   <li><b>intermediary {@code mappings.tiny}</b> — Fabric. The live jar keeps
+ *       stable intermediate names ({@code class_310}, {@code method_1551}) that
+ *       are neither mojmap nor ProGuard, and that survive mod recompilation
+ *       across game versions.</li>
  * </ul>
  *
  * <p>Both are normalised into the same lookup shape: keys are the
@@ -368,6 +372,93 @@ final class MappingData {
         String sourceName = declaration.substring(nameStart + 1).trim();
         if (sourceName.isEmpty()) return;
         putField(owner, sourceName, runtimeName);
+    }
+
+    // ------------------------------------------------------------------
+    // intermediary mappings.tiny (Fabric)
+    // ------------------------------------------------------------------
+
+    /**
+     * Parses Fabric's intermediary {@code mappings.tiny} (format version 1).
+     *
+     * <p>Fabric does not run either naming scheme the other two parsers cover.
+     * Its loader remaps the game jar to <b>intermediary</b> names — stable
+     * synthetic identifiers such as {@code net/minecraft/class_310} and
+     * {@code method_1551} — so that a mod compiled once keeps working across
+     * game versions. Neither mojmap ({@code net/minecraft/client/Minecraft})
+     * nor ProGuard ({@code gfj}) appears in a running Fabric jar.
+     *
+     * <p>Shape (tab separated, header {@code v1<TAB>official<TAB>intermediary}):
+     * <pre>
+     * v1	official	intermediary
+     * CLASS	gfj	net/minecraft/class_310
+     * FIELD	gfj	I	C	field_32145
+     * METHOD	gfj	()V	a	method_1551
+     * </pre>
+     *
+     * <p>Columns are {@code owner/descriptor/sourceName/runtimeName}, and the
+     * descriptor is written in <b>official</b> types — that is what makes this
+     * table composable with {@code client_mappings.txt}, which is keyed by the
+     * same official names on its runtime side.
+     *
+     * <p>Note the direction: this parser's "source" side is the <i>official</i>
+     * name, not a readable one, so the resulting table means
+     * {@code official -> intermediary} and has to be joined through a ProGuard
+     * table before it says anything about mojmap names.
+     */
+    static MappingData fromTiny(InputStream in) throws IOException {
+        MappingData data = new MappingData();
+        try (BufferedReader reader = new BufferedReader(
+                new InputStreamReader(in, StandardCharsets.UTF_8), 1 << 16)) {
+            String line;
+            boolean headerSeen = false;
+            while ((line = reader.readLine()) != null) {
+                if (line.isEmpty()) continue;
+                String[] tok = line.split("\t");
+                if (!headerSeen) {
+                    // The first line declares the format and namespaces. Anything
+                    // else means this is not a tiny table at all, and returning an
+                    // empty result makes the caller try its other candidates.
+                    if (tok.length < 3 || !tok[0].startsWith("v1")) return new MappingData();
+                    headerSeen = true;
+                    continue;
+                }
+                switch (tok[0]) {
+                    case "CLASS" -> {
+                        if (tok.length < 3) break;
+                        String official = tok[1];
+                        String intermediary = tok[2];
+                        if (official.isEmpty() || intermediary.isEmpty()) break;
+                        if (official.equals(intermediary)) break;
+                        data.classes.put(official, intermediary);
+                    }
+                    case "METHOD" -> {
+                        if (tok.length < 5) break;
+                        String owner = tok[1];
+                        String desc = tok[2];
+                        String officialName = tok[3];
+                        String intermediaryName = tok[4];
+                        if (owner.isEmpty() || desc.isEmpty()) break;
+                        if (officialName.isEmpty() || intermediaryName.isEmpty()) break;
+                        data.putMethod(owner, officialName, desc, intermediaryName);
+                    }
+                    case "FIELD" -> {
+                        if (tok.length < 5) break;
+                        String owner = tok[1];
+                        String officialName = tok[3];
+                        String intermediaryName = tok[4];
+                        if (owner.isEmpty()) break;
+                        if (officialName.isEmpty() || intermediaryName.isEmpty()) break;
+                        data.putField(owner, officialName, intermediaryName);
+                    }
+                    default -> {
+                        // Unknown tag: a newer tiny revision is free to add one and
+                        // skipping it degrades gracefully.
+                    }
+                }
+            }
+        }
+        return data;
     }
 
     /** Converts a Java source type name to a field descriptor. */
