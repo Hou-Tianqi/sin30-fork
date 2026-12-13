@@ -61,3 +61,12 @@ ZKM_log.txt
 .lwjgl/
 .p0lab/
 /META-INF/
+
+# Agent scratch, injection-test harness and extraction leftovers — this tree
+# ships no injector (see AGENTS.md), so the C# test injector and its binaries
+# must never be committed either.
+.dsh-pilot/
+/tools/injector/
+/version.json
+# Windows console-device artifact from a stray shell redirect; not a real file.
+/CON
